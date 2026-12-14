@@ -24,7 +24,7 @@ jobs:
       - name: Install system libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgl1-mesa-dri libxkbcommon-x11-0 libva-drm2 libva2
+          sudo apt-get install -y --no-install-recommends dpkg-dev xz-utils libgl1-mesa-dri libxkbcommon-x11-0
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -34,6 +34,42 @@ jobs:
 
       - name: Build release binary
         run: cargo build --release --locked
+
+      - name: Build upstream-style Debian package
+        run: |
+          set -eu
+          version="$(grep -m1 '^version = ' Cargo.toml | cut -d '"' -f2)+arabic-test1"
+          sh packaging/linux/build-deb.sh "$version" target/release out
+          deb="out/fmx_${version}_amd64.deb"
+
+          stage="$(mktemp -d)"
+          trap 'rm -rf "$stage"' EXIT
+          dpkg-deb --raw-extract "$deb" "$stage"
+          install -Dm644 LICENSE-APACHE "$stage/usr/share/doc/fmx/LICENSE-APACHE"
+          install -Dm644 assets/fonts/NotoSansArabic-OFL.txt \
+            "$stage/usr/share/doc/fmx/NotoSansArabic-OFL.txt"
+          dpkg-deb --root-owner-group -Zxz -z9 --build "$stage" "$deb.repacked"
+          mv "$deb.repacked" "$deb"
+
+          echo "Debian package: $deb"
+          echo "Depends: $(dpkg-deb --field "$deb" Depends)"
+          dpkg-deb --info "$deb"
+          dpkg-deb --contents "$deb"
+
+      - name: Install and verify Debian package
+        run: |
+          set -eu
+          deb="$(find out -maxdepth 1 -name 'fmx_*_amd64.deb' -print -quit)"
+          test -n "$deb"
+          sudo apt install -y "./$deb"
+          command -v fmx
+          test -x /usr/bin/fmx
+          test -x /usr/lib/fmx/tools/bin/ffmpeg
+          test -x /usr/lib/fmx/tools/bin/yt-dlp
+          test -f /usr/share/applications/fmx.desktop
+          test -f /usr/share/doc/fmx/NotoSansArabic-OFL.txt
+          test -f /usr/share/doc/fmx/THIRD-PARTY-NOTICES.md
+          dpkg -L fmx
 
       - name: Package portable archive
         run: |
@@ -64,5 +100,13 @@ jobs:
         with:
           name: fmx-linux-x86_64
           path: out/fmx-linux-x86_64.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Debian package
+        uses: actions/upload-artifact@v7
+        with:
+          name: fmx-deb
+          path: out/fmx_*_amd64.deb
           if-no-files-found: error
           retention-days: 14
