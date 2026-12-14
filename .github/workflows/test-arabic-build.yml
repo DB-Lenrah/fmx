@@ -1,0 +1,68 @@
+name: Test Arabic Linux build
+
+on:
+  push:
+    branches:
+      - test/arabic-cloud-build
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: Build Linux archive
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgl1-mesa-dri libxkbcommon-x11-0 libva-drm2 libva2
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Fetch pinned bundled media tools
+        run: cargo xtask fetch-bundled target/release/tools linux64
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Package portable archive
+        run: |
+          set -eu
+          name="fmx-linux-x86_64"
+          mkdir -p "out/$name"
+          cp -r target/release/fmx target/release/tools "out/$name/"
+          cp LICENSE-MIT LICENSE-APACHE packaging/THIRD-PARTY-NOTICES.md "out/$name/"
+          cat > "out/$name/README.txt" <<'README'
+          FMX Linux portable build
+
+          Extract this archive, then run:
+
+              chmod +x fmx
+              ./fmx
+
+          The tools/ folder contains the pinned FFmpeg, FFprobe, and yt-dlp
+          binaries used by FMX. Install these system libraries if missing:
+
+              sudo apt install libgl1-mesa-dri libxkbcommon-x11-0 libva-drm2 libva2
+
+          License files and third-party notices are included alongside fmx.
+          README
+          tar -C out -czf "out/$name.tar.gz" "$name"
+
+      - name: Upload Linux archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: fmx-linux-x86_64
+          path: out/fmx-linux-x86_64.tar.gz
+          if-no-files-found: error
+          retention-days: 14
