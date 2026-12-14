@@ -56,21 +56,6 @@ jobs:
           dpkg-deb --info "$deb"
           dpkg-deb --contents "$deb"
 
-      - name: Install and verify Debian package
-        run: |
-          set -eu
-          deb="$(find out -maxdepth 1 -name 'fmx_*_amd64.deb' -print -quit)"
-          test -n "$deb"
-          sudo apt install -y "./$deb"
-          command -v fmx
-          test -x /usr/bin/fmx
-          test -x /usr/lib/fmx/tools/bin/ffmpeg
-          test -x /usr/lib/fmx/tools/bin/yt-dlp
-          test -f /usr/share/applications/fmx.desktop
-          test -f /usr/share/doc/fmx/NotoSansArabic-OFL.txt
-          test -f /usr/share/doc/fmx/THIRD-PARTY-NOTICES.md
-          dpkg -L fmx
-
       - name: Package portable archive
         run: |
           set -eu
@@ -95,7 +80,34 @@ jobs:
           README
           tar -C out -czf "out/$name.tar.gz" "$name"
 
+      - name: Install and verify Debian package
+        run: |
+          set -euxo pipefail
+          deb="$(find out -maxdepth 1 -name 'fmx_*_amd64.deb' -print -quit)"
+          test -n "$deb"
+          sudo apt install -y "./$deb"
+          dpkg -s fmx
+          dpkg -L fmx
+          command -v fmx
+          test -x /usr/bin/fmx
+          test -x /usr/lib/fmx/bin/ffmpeg
+          test -x /usr/lib/fmx/bin/ffprobe
+          test -x /usr/lib/fmx/bin/yt-dlp
+          test -f /usr/share/applications/fmx.desktop
+          test -f /usr/share/icons/hicolor/256x256/apps/fmx.png
+          test -f /usr/share/doc/fmx/copyright
+          test -f /usr/share/doc/fmx/LICENSE-APACHE
+          test -f /usr/share/doc/fmx/NotoSansArabic-OFL.txt
+          test -f /usr/share/doc/fmx/THIRD-PARTY-NOTICES.md
+          ldd_output="$(ldd /usr/bin/fmx)"
+          printf '%s\n' "$ldd_output"
+          if grep -F 'not found' <<< "$ldd_output"; then
+            echo "Unresolved shared library dependency in /usr/bin/fmx" >&2
+            exit 1
+          fi
+
       - name: Upload Linux archive
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: fmx-linux-x86_64
@@ -104,6 +116,7 @@ jobs:
           retention-days: 14
 
       - name: Upload Debian package
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: fmx-deb
